@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kafka 測試主控台</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif; background: #1e1e2e; color: #cdd6f4; min-height: 100vh; }
+    header { background: #313244; padding: 16px 24px; border-bottom: 1px solid #45475a; display: flex; align-items: center; gap: 12px; }
+    header h1 { font-size: 18px; font-weight: 600; color: #cba6f7; }
+    header span { font-size: 12px; color: #6c7086; }
+    .container { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto; gap: 16px; padding: 16px; height: calc(100vh - 60px); }
+    .panel { background: #313244; border-radius: 8px; border: 1px solid #45475a; display: flex; flex-direction: column; overflow: hidden; }
+    .panel-header { padding: 10px 14px; background: #45475a; border-bottom: 1px solid #585b70; display: flex; align-items: center; justify-content: space-between; }
+    .panel-header h2 { font-size: 13px; font-weight: 600; color: #89dceb; }
+    .panel-header .badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: #181825; color: #a6e3a1; }
+    .panel-body { flex: 1; overflow: auto; padding: 12px; }
+    textarea {
+      width: 100%; height: 260px; background: #1e1e2e; color: #cdd6f4;
+      border: 1px solid #585b70; border-radius: 6px; padding: 10px;
+      font-family: 'Cascadia Code', 'Consolas', monospace; font-size: 13px;
+      resize: vertical; outline: none;
+    }
+    textarea:focus { border-color: #cba6f7; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    button {
+      padding: 7px 16px; border-radius: 6px; border: none; cursor: pointer;
+      font-size: 13px; font-weight: 600; transition: opacity .15s;
+    }
+    button:hover { opacity: .85; }
+    .btn-primary   { background: #cba6f7; color: #1e1e2e; }
+    .btn-secondary { background: #585b70; color: #cdd6f4; }
+    .btn-entry     { background: #a6e3a1; color: #1e1e2e; }
+    .btn-exit      { background: #fab387; color: #1e1e2e; }
+    .btn-clear     { background: #f38ba8; color: #1e1e2e; }
+    #status-bar {
+      margin-top: 10px; padding: 8px 12px; border-radius: 6px;
+      font-size: 13px; min-height: 36px;
+      background: #181825; border: 1px solid #45475a;
+    }
+    .status-ok   { color: #a6e3a1; }
+    .status-err  { color: #f38ba8; }
+    .status-wait { color: #f9e2af; }
+    pre {
+      background: #181825; border-radius: 6px; padding: 10px;
+      font-family: 'Cascadia Code', 'Consolas', monospace; font-size: 12px;
+      white-space: pre-wrap; word-break: break-all; color: #a6da95;
+      border: 1px solid #313244; overflow: auto; max-height: 400px;
+    }
+    .sql-item {
+      background: #181825; border: 1px solid #45475a; border-radius: 6px;
+      padding: 8px 10px; margin-bottom: 8px;
+      font-family: 'Cascadia Code', 'Consolas', monospace; font-size: 12px;
+      color: #89b4fa; white-space: pre-wrap; word-break: break-all;
+    }
+    .sql-num { color: #6c7086; margin-right: 6px; }
+    .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #6c7086; border-top-color: #cba6f7; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: middle; margin-right: 6px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .empty-hint { color: #6c7086; font-size: 13px; text-align: center; padding: 40px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🛫 Kafka 測試主控台</h1>
+  <span>screening module · apnr.passenger.versioned.iapi → apnr.screening.complete.iapi</span>
+</header>
+
+<div class="container">
+
+  <!-- 左上：輸入區 -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>📤 發送事件</h2>
+      <span class="badge">apnr.passenger.versioned.iapi</span>
+    </div>
+    <div class="panel-body">
+      <div class="btn-row" style="margin-bottom:8px;">
+        <button class="btn-entry" onclick="fillEntry()">入境範例</button>
+        <button class="btn-exit"  onclick="fillExit()">出境範例</button>
+        <button class="btn-clear" onclick="clearAll()">清除結果</button>
+      </div>
+      <textarea id="json-input" spellcheck="false" placeholder='貼上 PassengerVersionedEvent JSON，或點選「入境範例」自動填入'></textarea>
+      <div class="btn-row">
+        <button class="btn-primary" onclick="sendEvent()">▶ 發送到 Kafka</button>
+        <button class="btn-secondary" onclick="formatJson()">格式化 JSON</button>
+      </div>
+      <div id="status-bar">等待發送...</div>
+    </div>
+  </div>
+
+  <!-- 右上：ScreeningCompletedEvent -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>📨 ScreeningCompletedEvent</h2>
+      <span class="badge" id="event-badge">apnr.screening.complete.iapi</span>
+    </div>
+    <div class="panel-body">
+      <div id="event-result">
+        <div class="empty-hint">等待 screening 結果...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 左下：INSERT SQL -->
+  <div class="panel" style="grid-column: 1 / -1; max-height: 380px;">
+    <div class="panel-header">
+      <h2>🗄️ INSERT / UPDATE SQL（依執行順序）</h2>
+      <span class="badge" id="sql-count">0 筆</span>
+    </div>
+    <div class="panel-body" id="sql-result">
+      <div class="empty-hint">等待 SQL 記錄...</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  let pollTimer = null;
+  let currentRef = null;
+
+  /* ─── 範例資料 ─── */
+  const ENTRY_SAMPLE = {
+    "flightNo": "CI123",
+    "flightDate": "20260527",
+    "mainDocNo": "A12345678",
+    "mainDocType": "P",
+    "mainDocExpiryDate": "20301231",
+    "nationality": "TWN",
+    "passengerEnName": "WANG/XIAOMING",
+    "passengerChnName": "王小明",
+    "gender": "M",
+    "dateOfBirth": "19900101",
+    "passengerType": "ADT",
+    "immigrationType": "1",
+    "departAirport": "TPE",
+    "arriveAirport": "NRT",
+    "portNo": "1",
+    "systemType": "USYS",
+    "terminalId": "1",
+    "terminalIp": "192.168.1.1",
+    "terminalTime": "202605270800",
+    "userId": "AGENT01",
+    "pnrRecord": "",
+    "recordReference": "TEST-" + Date.now()
+  };
+
+  const EXIT_SAMPLE = {
+    "flightNo": "BR289",
+    "flightDate": "20260527",
+    "mainDocNo": "B98765432",
+    "mainDocType": "P",
+    "mainDocExpiryDate": "20291231",
+    "nationality": "JPN",
+    "passengerEnName": "TANAKA/YUKI",
+    "passengerChnName": "田中悠希",
+    "gender": "F",
+    "dateOfBirth": "19950315",
+    "passengerType": "ADT",
+    "immigrationType": "2",
+    "departAirport": "TSA",
+    "arriveAirport": "HND",
+    "portNo": "2",
+    "systemType": "USYS",
+    "terminalId": "2",
+    "terminalIp": "192.168.1.2",
+    "terminalTime": "202605271030",
+    "userId": "AGENT02",
+    "pnrRecord": "",
+    "recordReference": "TEST-EXIT-" + Date.now()
+  };
+
+  function fillEntry() {
+    ENTRY_SAMPLE.recordReference = "TEST-ENTRY-" + Date.now();
+    document.getElementById('json-input').value = JSON.stringify(ENTRY_SAMPLE, null, 2);
+  }
+  function fillExit() {
+    EXIT_SAMPLE.recordReference = "TEST-EXIT-" + Date.now();
+    document.getElementById('json-input').value = JSON.stringify(EXIT_SAMPLE, null, 2);
+  }
+  function formatJson() {
+    try {
+      const val = document.getElementById('json-input').value.trim();
+      document.getElementById('json-input').value = JSON.stringify(JSON.parse(val), null, 2);
+    } catch(e) { setStatus('JSON 格式錯誤: ' + e.message, 'err'); }
+  }
+  function clearAll() {
+    stopPoll();
+    currentRef = null;
+    document.getElementById('event-result').innerHTML = '<div class="empty-hint">等待 screening 結果...</div>';
+    document.getElementById('sql-result').innerHTML = '<div class="empty-hint">等待 SQL 記錄...</div>';
+    document.getElementById('sql-count').textContent = '0 筆';
+    setStatus('已清除', 'wait');
+  }
+
+  /* ─── 發送 ─── */
+  async function sendEvent() {
+    const body = document.getElementById('json-input').value.trim();
+    if (!body) { setStatus('請先填入 JSON', 'err'); return; }
+
+    // 確認 recordReference
+    let parsed;
+    try { parsed = JSON.parse(body); } catch(e) { setStatus('JSON 格式錯誤: ' + e.message, 'err'); return; }
+    if (!parsed.recordReference) { setStatus('JSON 缺少 recordReference 欄位', 'err'); return; }
+
+    stopPoll();
+    currentRef = parsed.recordReference;
+    clearAll();
+    document.getElementById('json-input').value = body; // 保留輸入
+
+    setStatus('<span class="spinner"></span>發送中...', 'wait');
+
+    try {
+      const resp = await fetch('/api/kafka-test/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body
+      });
+      const data = await resp.json();
+      if (!resp.ok || data.error) {
+        setStatus('發送失敗: ' + (data.error || resp.status), 'err');
+        return;
+      }
+      setStatus('<span class="spinner"></span>已發送 → topic: ' + data.topic + '，等待結果 (recordReference: ' + data.recordReference + ')', 'wait');
+      startPoll(data.recordReference);
+    } catch(e) {
+      setStatus('請求失敗: ' + e.message, 'err');
+    }
+  }
+
+  /* ─── 輪詢 ─── */
+  function startPoll(ref) {
+    let attempts = 0;
+    pollTimer = setInterval(async () => {
+      attempts++;
+      if (attempts > 40) { // 最多等 20 秒
+        stopPoll();
+        setStatus('⏱ 超時：20 秒內未收到結果，請確認 Kafka 是否正常運行', 'err');
+        return;
+      }
+      try {
+        const resp = await fetch('/api/kafka-test/result/' + encodeURIComponent(ref));
+        const data = await resp.json();
+        if (data.status === 'DONE') {
+          stopPoll();
+          renderResult(data);
+        }
+      } catch(e) { /* 網路異常，繼續等 */ }
+    }, 500);
+  }
+  function stopPoll() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
+  /* ─── 渲染結果 ─── */
+  function renderResult(data) {
+    const event = data.event;
+    const sqls  = data.sqls || [];
+
+    // Status badge
+    const status = event.status || 'UNKNOWN';
+    const isOk = status === 'COMPLETED';
+    setStatus(isOk ? '✅ COMPLETED — txn: ' + (event.txn || 'N/A') : '❌ ' + status + (event.errorMessage ? ' — ' + event.errorMessage : ''), isOk ? 'ok' : 'err');
+
+    // ScreeningCompletedEvent panel
+    document.getElementById('event-result').innerHTML =
+      '<pre>' + escHtml(JSON.stringify(event, null, 2)) + '</pre>';
+
+    // SQL panel
+    document.getElementById('sql-count').textContent = sqls.length + ' 筆';
+    if (sqls.length === 0) {
+      document.getElementById('sql-result').innerHTML =
+        '<div class="empty-hint">無 SQL 記錄（可能原因：JDBC URL 未設定，或 DB 不可達）</div>';
+    } else {
+      document.getElementById('sql-result').innerHTML =
+        sqls.map((sql, i) =>
+          '<div class="sql-item"><span class="sql-num">[' + (i+1) + ']</span>' + escHtml(sql) + '</div>'
+        ).join('');
+    }
+  }
+
+  /* ─── utils ─── */
+  function setStatus(html, cls) {
+    const el = document.getElementById('status-bar');
+    el.innerHTML = html;
+    el.className = 'status-' + (cls || 'wait');
+  }
+  function escHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // 預設填入入境範例
+  fillEntry();
+</script>
+</body>
+</html>
